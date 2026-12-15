@@ -1,0 +1,59 @@
+name: Validate Standalone SRP Repository
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate JSON Manifests
+        run: |
+          find . -name "plugin.json" | while read -r file; do
+            echo "Checking $file"
+            jq empty "$file"
+          done
+
+      - name: Validate Skill Directory & Frontmatter Name Match
+        run: |
+          python3 - <<'EOF'
+          import glob
+          import os
+          import re
+          import sys
+
+          errors = []
+          skills = sorted(glob.glob(".agents/skills/*/SKILL.md"))
+          if not skills:
+              errors.append("No SKILL.md found under .agents/skills/<skill-name>/")
+
+          for skill_md in skills:
+              dir_name = os.path.basename(os.path.dirname(skill_md))
+              if not re.match(r"^[a-z0-9]+(-[a-z0-9]+)*$", dir_name):
+                  errors.append(f"Invalid kebab-case directory: {dir_name}")
+              with open(skill_md, encoding="utf-8") as f:
+                  content = f.read()
+              m = re.search(r"^name:\s*(.+)$", content, re.MULTILINE)
+              if not m or m.group(1).strip().strip("\"'") != dir_name:
+                  errors.append(f"Frontmatter name mismatch in {skill_md} (expected {dir_name})")
+
+          if errors:
+              print("\n".join(errors))
+              sys.exit(1)
+
+          print(f"Validated {len(skills)} skill(s) successfully.")
+          EOF
+
+      - name: Check Codex Plugin Directory Isolation
+        run: |
+          if [ -d ".codex-plugin" ]; then
+            extra_files=$(find .codex-plugin -mindepth 1 ! -name "plugin.json")
+            if [ -n "$extra_files" ]; then
+              echo "Error: .codex-plugin/ must contain ONLY plugin.json. Found: $extra_files"
+              exit 1
+            fi
+          fi
