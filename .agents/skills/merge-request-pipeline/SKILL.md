@@ -2,7 +2,7 @@
 name: merge-request-pipeline
 description: >-
   `git worktree` 기반의 격리된 작업 환경에서 작업 브랜치(`develop-yyyyMMdd-{랜덤8자}`)를 생성 또는 기존 브랜치로 연결하여, `develop` 및 `main` 브랜치로의 PR/MR 생성, 머지 완료 실시간 자동 감지(구독), Fast-Forward(`--ff-only`) 동기화 및 워크트리 자동 정리까지 전 과정을 사용자 추가 승인 없이 자율 수행합니다. 기존 작업 브랜치는 그대로 보존 및 연결되며, 단계별 진행 상태와 PR 링크를 실시간 출력합니다. 사용자가 "결과물에 대해서 PR 작업을 진행해 주세요.", "결과물에 대해서 머지 작업을 진행해 주세요."라고 요청할 때 이 스킬을 활성화하십시오.
-version: 2.0.1
+version: 2.0.2
 tags: [git, pr, mr, pull-request, merge-request, github, gitlab, fast-forward, pipeline, watch, worktree]
 ---
 
@@ -47,6 +47,12 @@ tags: [git, pr, mr, pull-request, merge-request, github, gitlab, fast-forward, p
 >
 > **4. PR/MR 타이틀 및 설명 한글 기본 작성 원칙 (필수)**:
 > PR/MR 타이틀과 설명은 반드시 **한글을 기본으로 작성**하십시오. 모든 영어를 한글로 번역하지 않으며, **고유명사·명칭·기술용어**(예: GitHub, GitLab, `git worktree`, Fast-Forward, API, 브랜치·파일·명령어명 등)는 원표기를 그대로 사용합니다. 반드시 이 규칙을 따릅니다.
+>
+> **5. PR/MR 제목 접두어 규칙 (필수)**:
+> - develop 대상 PR: `[MERGE to develop] <PR 제목>`
+>   - 예: `[MERGE to develop] feat(clipboard): dockmon 호환 Write-Only SSH 클립보드 브릿지 연동`
+> - develop → main 대상 PR: `[develop to main] <PR 제목>`
+>   - 예: `[develop to main] feat(clipboard): dockmon 호환 Write-Only SSH 클립보드 브릿지 연동`
 
 ---
 
@@ -106,12 +112,12 @@ flowchart TD
    cd "$WORKTREE_PATH"
    git push -u origin "$WORK_BRANCH"
    ```
-2. `develop` 브랜치 타겟으로 PR/MR을 생성하고 번호와 URL을 변수에 저장합니다. 이미 같은 소스→타겟의 열린 PR/MR이 있으면 새로 만들지 않고 재사용합니다. 타이틀과 설명은 반드시 **한글을 기본으로 작성**하며, 고유명사·명칭·기술용어는 원표기를 그대로 유지합니다:
+2. `develop` 브랜치 타겟으로 PR/MR을 생성하고 번호와 URL을 변수에 저장합니다. 이미 같은 소스→타겟의 열린 PR/MR이 있으면 새로 만들지 않고 재사용합니다. 타이틀과 설명은 반드시 **한글을 기본으로 작성**하며, 고유명사·명칭·기술용어는 원표기를 그대로 유지하고 제목 앞에 `[MERGE to develop] ` 접두어를 붙입니다:
    - **GitHub**:
      ```bash
      DEV_PR_NUM="$(gh pr list --head "$WORK_BRANCH" --base develop --state open --json number -q '.[0].number')"
      if [[ -z "$DEV_PR_NUM" ]]; then
-       gh pr create --head "$WORK_BRANCH" --base develop --title "<제목>" --body "<설명>"
+       gh pr create --head "$WORK_BRANCH" --base develop --title "[MERGE to develop] <제목>" --body "<설명>"
        DEV_PR_NUM="$(gh pr view "$WORK_BRANCH" --json number -q '.number')"
      fi
      DEV_PR_URL="$(gh pr view "$DEV_PR_NUM" --json url -q '.url')"
@@ -120,7 +126,7 @@ flowchart TD
      ```bash
      DEV_MR_IID="$(glab mr list --source-branch "$WORK_BRANCH" --target-branch develop -F json | jq -r '.[0].iid // empty')"
      if [[ -z "$DEV_MR_IID" ]]; then
-       DEV_MR_URL="$(glab mr create --source-branch "$WORK_BRANCH" --target-branch develop --title "<제목>" --description "<설명>" --yes | grep -o 'https://[^ ]*merge_requests/[0-9]*' | tail -1)"
+       DEV_MR_URL="$(glab mr create --source-branch "$WORK_BRANCH" --target-branch develop --title "[MERGE to develop] <제목>" --description "<설명>" --yes | grep -o 'https://[^ ]*merge_requests/[0-9]*' | tail -1)"
        DEV_MR_IID="${DEV_MR_URL##*/}"
      fi
      glab api -X PUT "projects/:id/merge_requests/${DEV_MR_IID}" -F remove_source_branch=false >/dev/null
@@ -157,17 +163,17 @@ flowchart TD
 ### Step 4: 1차 머지 보고 & `develop` 최신화 & 2차 PR/MR (`main PR`) 생성
 1. **[📢 실시간 보고 2]**: 사용자에게 **"✅ 1차 PR/MR(#<NUM>)이 develop 브랜치로 머지되었습니다!"**를 즉시 출력합니다.
 2. 워크트리 내부에서 `git fetch origin` 수행 후 로컬 `develop`을 `origin/develop` 기준으로 최신화합니다.
-3. 사용자에게 추가 승인을 묻지 않고 즉시 `develop` &rarr; `main` 2차 PR/MR을 자동 생성합니다 (타이틀과 설명은 1차와 동일하게 한글 기본 + 고유명사·명칭·기술용어 원표기 유지 규칙을 반드시 따릅니다):
+3. 사용자에게 추가 승인을 묻지 않고 즉시 `develop` &rarr; `main` 2차 PR/MR을 자동 생성합니다 (타이틀과 설명은 1차와 동일하게 한글 기본 + 고유명사·명칭·기술용어 원표기 유지 규칙을 반드시 따르며, 제목 앞에 `[develop to main] ` 접두어를 붙입니다):
    - **GitHub**:
      ```bash
-     gh pr create --head develop --base main --title "<제목>" --body "<설명>"
+     gh pr create --head develop --base main --title "[develop to main] <제목>" --body "<설명>"
      MAIN_PR_NUM="$(gh pr view develop --json number -q '.number')"
      MAIN_PR_URL="$(gh pr view "$MAIN_PR_NUM" --json url -q '.url')"
      ```
    - **GitLab**:
      ```bash
      # 소스가 develop이므로 소스 브랜치 삭제는 특히 반드시 false (생성 직후 해제 및 검증, 수락 요청 전에 완료)
-     MAIN_MR_URL="$(glab mr create --source-branch develop --target-branch main --title "<제목>" --description "<설명>" --yes | grep -o 'https://[^ ]*merge_requests/[0-9]*' | tail -1)"
+     MAIN_MR_URL="$(glab mr create --source-branch develop --target-branch main --title "[develop to main] <제목>" --description "<설명>" --yes | grep -o 'https://[^ ]*merge_requests/[0-9]*' | tail -1)"
      MAIN_MR_IID="${MAIN_MR_URL##*/}"
      glab api -X PUT "projects/:id/merge_requests/${MAIN_MR_IID}" -F remove_source_branch=false >/dev/null
      [[ "$(glab mr view "$MAIN_MR_IID" -F json | jq -r '.force_remove_source_branch')" == "false" ]] || { echo "❌ 소스 브랜치 삭제 해제 실패" >&2; exit 1; }

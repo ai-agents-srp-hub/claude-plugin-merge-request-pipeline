@@ -1,6 +1,6 @@
 {
   "name": "claude-plugin-merge-request-pipeline",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "git worktree 격리 환경 기반으로 작업 브랜치(develop-yyyyMMdd-{랜덤8자})에서 develop 및 main 브랜치로의 순차 PR/MR 생성, 머지 완료 실시간 감지(구독) 및 Fast-Forward 동기화 파이프라인을 제공하는 Claude Code 플러그인입니다.",
   "author": {
     "name": "ai-agents-srp-hub"
